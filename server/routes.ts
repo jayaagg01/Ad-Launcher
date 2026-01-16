@@ -411,7 +411,12 @@ export async function registerRoutes(
       const userId = req.user.claims.sub;
       const accessToken = req.session.metaAccessToken;
       const metaUserId = req.session.metaUserId;
-      const tokenExpiresAt = req.session.metaTokenExpiresAt;
+      const sessionTokenExpiresAt = req.session.metaTokenExpiresAt;
+      
+      // Convert tokenExpiresAt to proper Date object if it exists
+      const tokenExpiresAt = sessionTokenExpiresAt 
+        ? new Date(sessionTokenExpiresAt) 
+        : null;
 
       if (!accessToken || !metaUserId) {
         return res.status(400).json({ message: "Not connected to Meta. Please connect first." });
