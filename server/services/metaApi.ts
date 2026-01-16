@@ -78,9 +78,12 @@ export class MetaApiService {
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       console.error('Meta API Error Response:', JSON.stringify(errorData, null, 2));
-      throw new Error(
-        `Meta API Error: ${response.status} - ${errorData?.error?.message || response.statusText}`
-      );
+      // Include user-friendly error message from Meta if available
+      const userMsg = errorData?.error?.error_user_msg;
+      const errorTitle = errorData?.error?.error_user_title;
+      const mainMsg = errorData?.error?.message || response.statusText;
+      const fullMessage = userMsg ? `${errorTitle || mainMsg}: ${userMsg}` : `Meta API Error: ${response.status} - ${mainMsg}`;
+      throw new Error(fullMessage);
     }
 
     return response.json();
