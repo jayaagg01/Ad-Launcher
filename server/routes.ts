@@ -516,6 +516,101 @@ export async function registerRoutes(
     }
   });
 
+  // === Ad Set Sync ===
+  app.post(api.adSets.sync.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const userId = req.user.claims.sub;
+      const adSet = await storage.getAdSet(id);
+      
+      if (!adSet) {
+        return res.status(404).json({ message: "Ad Set not found" });
+      }
+
+      // Verify ad set ownership through parent campaign
+      const campaign = await storage.getCampaign(adSet.campaignId);
+      if (!campaign || campaign.userId !== userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      if (!campaign.metaAccountId) {
+        return res.status(400).json({ message: "No Meta account linked to this campaign. Please select a Meta account first." });
+      }
+
+      // Campaign must be synced first
+      if (!campaign.metaCampaignId) {
+        return res.status(400).json({ message: "Campaign must be synced to Meta first." });
+      }
+
+      const metaAccount = await storage.getMetaAccount(campaign.metaAccountId);
+      if (!metaAccount) {
+        return res.status(400).json({ message: "Meta account not found" });
+      }
+
+      // Verify Meta account belongs to the same user
+      if (metaAccount.userId !== userId) {
+        return res.status(403).json({ message: "Access denied to Meta account" });
+      }
+
+      const metaApi = new MetaApiService(metaAccount.accessToken, metaAccount.adAccountId);
+
+      // Build targeting object
+      const targeting: Record<string, any> = {};
+      if (adSet.targetingAgeMin || adSet.targetingAgeMax) {
+        targeting.age_min = adSet.targetingAgeMin || 18;
+        targeting.age_max = adSet.targetingAgeMax || 65;
+      }
+      if (adSet.targetingGender) {
+        targeting.genders = adSet.targetingGender === 'MALE' ? [1] : adSet.targetingGender === 'FEMALE' ? [2] : [1, 2];
+      }
+      if (adSet.targetingLocations && adSet.targetingLocations.length > 0) {
+        targeting.geo_locations = {
+          countries: adSet.targetingLocations,
+        };
+      }
+
+      // Convert daily budget to cents (Meta uses cents)
+      const dailyBudgetCents = Math.round((adSet.dailyBudget || 0) * 100);
+
+      if (adSet.metaAdSetId) {
+        await metaApi.updateAdSet(adSet.metaAdSetId, {
+          name: adSet.name,
+          status: mapStatusToMeta(adSet.status),
+          daily_budget: dailyBudgetCents,
+          targeting,
+        });
+      } else {
+        const result = await metaApi.createAdSet({
+          name: adSet.name,
+          campaign_id: campaign.metaCampaignId,
+          daily_budget: dailyBudgetCents,
+          billing_event: 'IMPRESSIONS',
+          optimization_goal: adSet.optimizationGoal || 'LINK_CLICKS',
+          targeting,
+          status: mapStatusToMeta(adSet.status),
+        });
+        
+        await storage.updateAdSet(id, {
+          metaAdSetId: result.id,
+          syncStatus: 'SYNCED',
+        } as any);
+      }
+
+      const updatedAdSet = await storage.updateAdSet(id, {
+        syncStatus: 'SYNCED',
+      } as any);
+
+      res.json(updatedAdSet);
+    } catch (error: any) {
+      console.error('Error syncing ad set:', error);
+      
+      await storage.updateAdSet(parseInt(req.params.id), {
+        syncStatus: 'SYNC_FAILED',
+      } as any);
+      
+      res.status(400).json({ message: error.message || 'Failed to sync ad set to Meta' });
+    }
+  });
 
   return httpServer;
 }

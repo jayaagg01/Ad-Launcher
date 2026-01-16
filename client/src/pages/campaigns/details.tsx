@@ -2,7 +2,7 @@ import { Link, useRoute } from "wouter";
 import { useCampaign, useUpdateCampaign } from "@/hooks/use-campaigns";
 import { useAdSets, useCreateAdSet, useUpdateAdSet, useDeleteAdSet } from "@/hooks/use-ad-sets";
 import { useMetaAccounts } from "@/hooks/use-meta-accounts";
-import { useSyncCampaign } from "@/hooks/use-sync";
+import { useSyncCampaign, useSyncAdSet } from "@/hooks/use-sync";
 import DashboardLayout from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
@@ -270,18 +270,52 @@ export default function CampaignDetails() {
 function AdSetRow({ adSet, campaignId }: { adSet: any, campaignId: number }) {
   const updateMutation = useUpdateAdSet();
   const deleteMutation = useDeleteAdSet();
+  const syncMutation = useSyncAdSet();
 
   const toggleStatus = () => {
     const newStatus = adSet.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
     updateMutation.mutate({ id: adSet.id, status: newStatus });
   };
 
+  const handleSync = () => {
+    syncMutation.mutate({ adSetId: adSet.id, campaignId });
+  };
+
+  const syncStatusBadge = () => {
+    switch (adSet.syncStatus) {
+      case 'SYNCED':
+        return (
+          <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
+            <CheckCircle2 className="w-3 h-3 mr-1" />
+            Synced
+          </Badge>
+        );
+      case 'SYNC_FAILED':
+        return (
+          <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
+            <AlertCircle className="w-3 h-3 mr-1" />
+            Failed
+          </Badge>
+        );
+      default:
+        return (
+          <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200">
+            <Cloud className="w-3 h-3 mr-1" />
+            Not Synced
+          </Badge>
+        );
+    }
+  };
+
   return (
     <TableRow className="group hover:bg-slate-50 transition-colors">
       <TableCell className="font-medium">
-        <Link href={`/ad-sets/${adSet.id}`} className="text-slate-900 hover:text-blue-600 transition-colors">
-          {adSet.name}
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link href={`/ad-sets/${adSet.id}`} className="text-slate-900 hover:text-blue-600 transition-colors">
+            {adSet.name}
+          </Link>
+          {syncStatusBadge()}
+        </div>
       </TableCell>
       <TableCell>
         <StatusBadge status={adSet.status} />
@@ -291,38 +325,54 @@ function AdSetRow({ adSet, campaignId }: { adSet: any, campaignId: number }) {
         {JSON.stringify(adSet.targeting)}
       </TableCell>
       <TableCell className="text-right">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-slate-600">
-              <MoreHorizontal className="w-4 h-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-            <DropdownMenuItem onClick={toggleStatus}>
-              {adSet.status === 'ACTIVE' ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
-              {adSet.status === 'ACTIVE' ? 'Pause' : 'Activate'}
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <Link href={`/ad-sets/${adSet.id}`}>
-                <div className="flex items-center w-full cursor-pointer">
-                  <Edit2 className="mr-2 h-4 w-4" /> Edit Ads
-                </div>
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem 
-              className="text-red-600 focus:text-red-600"
-              onClick={() => {
-                if(confirm("Are you sure? This will delete all ads within this set.")) {
-                  deleteMutation.mutate({ id: adSet.id, campaignId });
-                }
-              }}
-            >
-              <Trash2 className="mr-2 h-4 w-4" /> Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex items-center justify-end gap-2">
+          <Button 
+            variant="outline" 
+            size="sm"
+            onClick={handleSync}
+            disabled={syncMutation.isPending}
+            data-testid={`button-sync-adset-${adSet.id}`}
+          >
+            {syncMutation.isPending ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <RefreshCw className="w-4 h-4" />
+            )}
+            <span className="ml-1">Sync</span>
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-slate-600">
+                <MoreHorizontal className="w-4 h-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>Actions</DropdownMenuLabel>
+              <DropdownMenuItem onClick={toggleStatus}>
+                {adSet.status === 'ACTIVE' ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
+                {adSet.status === 'ACTIVE' ? 'Pause' : 'Activate'}
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={`/ad-sets/${adSet.id}`}>
+                  <div className="flex items-center w-full cursor-pointer">
+                    <Edit2 className="mr-2 h-4 w-4" /> Edit Ads
+                  </div>
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem 
+                className="text-red-600 focus:text-red-600"
+                onClick={() => {
+                  if(confirm("Are you sure? This will delete all ads within this set.")) {
+                    deleteMutation.mutate({ id: adSet.id, campaignId });
+                  }
+                }}
+              >
+                <Trash2 className="mr-2 h-4 w-4" /> Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </TableCell>
     </TableRow>
   );

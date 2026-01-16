@@ -159,6 +159,15 @@ export const api = {
             204: z.void(),
             404: errorSchemas.notFound
         }
+    },
+    sync: {
+        method: 'POST' as const,
+        path: '/api/ad-sets/:id/sync',
+        responses: {
+            200: z.custom<typeof adSets.$inferSelect>(),
+            400: errorSchemas.validation,
+            404: errorSchemas.notFound
+        }
     }
   },
   ads: {
