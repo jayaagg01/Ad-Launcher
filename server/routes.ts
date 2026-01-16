@@ -595,6 +595,7 @@ export async function registerRoutes(
           daily_budget: dailyBudgetSmallestUnit,
           billing_event: 'IMPRESSIONS',
           optimization_goal: adSet.optimizationGoal || 'LINK_CLICKS',
+          bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
           targeting,
           status: mapStatusToMeta(adSet.status),
         });
