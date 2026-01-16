@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertCampaignSchema, insertAdSetSchema, insertAdSchema, insertMetaAccountSchema, campaigns, adSets, ads, metaAccounts } from './schema';
+import { insertCampaignSchema, insertAdSetSchema, insertAdSchema, insertMetaAccountSchema, insertLeadSchema, campaigns, adSets, ads, metaAccounts, leads } from './schema';
 
 export * from './schema';
 
@@ -212,6 +212,91 @@ export const api = {
             404: errorSchemas.notFound
         }
     }
+  },
+  leads: {
+    listByCampaign: {
+      method: 'GET' as const,
+      path: '/api/campaigns/:campaignId/leads',
+      responses: {
+        200: z.array(z.custom<typeof leads.$inferSelect>()),
+      },
+    },
+    listByAdSet: {
+      method: 'GET' as const,
+      path: '/api/ad-sets/:adSetId/leads',
+      responses: {
+        200: z.array(z.custom<typeof leads.$inferSelect>()),
+      },
+    },
+    get: {
+      method: 'GET' as const,
+      path: '/api/leads/:id',
+      responses: {
+        200: z.custom<typeof leads.$inferSelect>(),
+        404: errorSchemas.notFound,
+      },
+    },
+    create: {
+      method: 'POST' as const,
+      path: '/api/leads',
+      input: insertLeadSchema,
+      responses: {
+        201: z.custom<typeof leads.$inferSelect>(),
+        400: errorSchemas.validation,
+      },
+    },
+    delete: {
+      method: 'DELETE' as const,
+      path: '/api/leads/:id',
+      responses: {
+        204: z.void(),
+        404: errorSchemas.notFound
+      }
+    }
+  },
+  ai: {
+    generateAudience: {
+      method: 'POST' as const,
+      path: '/api/ai/generate-audience',
+      input: z.object({
+        productDescription: z.string(),
+        targetMarket: z.string().optional(),
+        campaignObjective: z.string().optional(),
+      }),
+      responses: {
+        200: z.object({
+          ageMin: z.number(),
+          ageMax: z.number(),
+          gender: z.string(),
+          locations: z.array(z.string()),
+          interests: z.array(z.string()),
+          summary: z.string(),
+        }),
+        400: errorSchemas.validation,
+      },
+    },
+    generateAdCopy: {
+      method: 'POST' as const,
+      path: '/api/ai/generate-ad-copy',
+      input: z.object({
+        productDescription: z.string(),
+        targetAudience: z.string().optional(),
+        tone: z.string().optional(),
+        callToAction: z.string().optional(),
+      }),
+      responses: {
+        200: z.object({
+          headline: z.string(),
+          primaryText: z.string(),
+          callToAction: z.string(),
+          variations: z.array(z.object({
+            headline: z.string(),
+            primaryText: z.string(),
+          })).optional(),
+        }),
+        400: errorSchemas.validation,
+      },
+    },
   },
 };
 

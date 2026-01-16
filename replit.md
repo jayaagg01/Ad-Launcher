@@ -38,9 +38,10 @@ Key database tables:
 - `users` - User accounts from Replit Auth
 - `sessions` - Session storage for authentication
 - `meta_accounts` - Connected Facebook/Meta ad accounts per user
-- `campaigns` - Ad campaigns with Meta sync status
-- `ad_sets` - Ad sets with targeting and budget configuration
-- `ads` - Individual ads with creative assets
+- `campaigns` - Ad campaigns with Meta sync status and currency (USD/INR)
+- `ad_sets` - Ad sets with targeting (age, gender, locations, interests) and budget configuration
+- `ads` - Individual ads with creative assets, headline, primary text, and call-to-action
+- `leads` - Lead/conversion tracking with value, source, and metadata
 
 ### Authentication
 - **Provider**: Replit Auth (OpenID Connect)
@@ -60,6 +61,12 @@ Key database tables:
 ### External Service Integrations
 - **Meta Graph API**: Service class in `server/services/metaApi.ts` handles campaign, ad set, and ad synchronization with Facebook Ads Manager
 - **API Version**: Meta Graph API v21.0
+- **OpenAI Integration**: AI-powered audience generation and ad copy creation via Replit AI Integrations (gpt-5-mini model)
+
+### AI Features
+- **Audience Generation**: AI generates optimal targeting parameters (age, gender, locations, interests) based on product description
+- **Ad Copy Generation**: AI creates headlines, primary text, and call-to-action for ads
+- **Currency Support**: Campaigns support USD and INR with proper formatting
 
 ## External Dependencies
 

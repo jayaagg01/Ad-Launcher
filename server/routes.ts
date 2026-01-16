@@ -7,6 +7,12 @@ import { z } from "zod";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { MetaApiService, mapObjectiveToMeta, mapStatusToMeta } from "./services/metaApi";
+import OpenAI from "openai";
+
+const openai = new OpenAI({
+  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+});
 
 async function seedDatabase(userId: string) {
   const existingCampaigns = await storage.getCampaigns(userId);
@@ -570,21 +576,22 @@ export async function registerRoutes(
         };
       }
 
-      // Convert daily budget to cents (Meta uses cents)
-      const dailyBudgetCents = Math.round((adSet.dailyBudget || 0) * 100);
+      // Daily budget is already stored in smallest currency unit (cents for USD, paise for INR)
+      // Meta API expects budget in the smallest currency unit of the ad account
+      const dailyBudgetSmallestUnit = adSet.dailyBudget || 0;
 
       if (adSet.metaAdSetId) {
         await metaApi.updateAdSet(adSet.metaAdSetId, {
           name: adSet.name,
           status: mapStatusToMeta(adSet.status),
-          daily_budget: dailyBudgetCents,
+          daily_budget: dailyBudgetSmallestUnit,
           targeting,
         });
       } else {
         const result = await metaApi.createAdSet({
           name: adSet.name,
           campaign_id: campaign.metaCampaignId,
-          daily_budget: dailyBudgetCents,
+          daily_budget: dailyBudgetSmallestUnit,
           billing_event: 'IMPRESSIONS',
           optimization_goal: adSet.optimizationGoal || 'LINK_CLICKS',
           targeting,
@@ -610,6 +617,156 @@ export async function registerRoutes(
       } as any);
       
       res.status(400).json({ message: error.message || 'Failed to sync ad set to Meta' });
+    }
+  });
+
+  // === Leads ===
+  app.get(api.leads.listByCampaign.path, isAuthenticated, async (req: any, res) => {
+    const campaignId = parseInt(req.params.campaignId);
+    const userId = req.user.claims.sub;
+    
+    const campaign = await storage.getCampaign(campaignId);
+    if (!campaign) return res.status(404).json({ message: "Campaign not found" });
+    if (campaign.userId !== userId) return res.status(403).json({ message: "Access denied" });
+    
+    const leads = await storage.getLeadsByCampaign(campaignId);
+    res.json(leads);
+  });
+
+  app.get(api.leads.listByAdSet.path, isAuthenticated, async (req: any, res) => {
+    const adSetId = parseInt(req.params.adSetId);
+    const userId = req.user.claims.sub;
+    
+    const adSet = await storage.getAdSet(adSetId);
+    if (!adSet) return res.status(404).json({ message: "Ad set not found" });
+    
+    const campaign = await storage.getCampaign(adSet.campaignId);
+    if (!campaign || campaign.userId !== userId) return res.status(403).json({ message: "Access denied" });
+    
+    const leads = await storage.getLeadsByAdSet(adSetId);
+    res.json(leads);
+  });
+
+  app.get(api.leads.get.path, isAuthenticated, async (req: any, res) => {
+    const id = parseInt(req.params.id);
+    const lead = await storage.getLead(id);
+    if (!lead) return res.status(404).json({ message: "Lead not found" });
+    res.json(lead);
+  });
+
+  app.post(api.leads.create.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const input = api.leads.create.input.parse(req.body);
+      const lead = await storage.createLead(input);
+      res.status(201).json(lead);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({
+          message: err.errors[0].message,
+          field: err.errors[0].path.join("."),
+        });
+      }
+      throw err;
+    }
+  });
+
+  app.delete(api.leads.delete.path, isAuthenticated, async (req: any, res) => {
+    const id = parseInt(req.params.id);
+    const lead = await storage.getLead(id);
+    if (!lead) return res.status(404).json({ message: "Lead not found" });
+    await storage.deleteLead(id);
+    res.status(204).send();
+  });
+
+  // === AI Generation ===
+  app.post(api.ai.generateAudience.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const input = api.ai.generateAudience.input.parse(req.body);
+      
+      const prompt = `You are an expert Facebook/Meta ads targeting specialist. Based on the following product/service description, generate the ideal target audience parameters.
+
+Product/Service: ${input.productDescription}
+${input.targetMarket ? `Target Market: ${input.targetMarket}` : ''}
+${input.campaignObjective ? `Campaign Objective: ${input.campaignObjective}` : ''}
+
+Respond with a JSON object containing:
+- ageMin: minimum age (18-65)
+- ageMax: maximum age (18-65)
+- gender: "ALL", "MALE", or "FEMALE"
+- locations: array of 2-letter country codes (e.g., ["US", "CA", "GB"])
+- interests: array of 5-10 interest keywords that would work well for Facebook targeting
+- summary: a brief explanation of why this audience would be effective
+
+Respond only with valid JSON, no additional text.`;
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-5-mini",
+        messages: [{ role: "user", content: prompt }],
+        response_format: { type: "json_object" },
+        max_completion_tokens: 1000,
+      });
+
+      const content = response.choices[0]?.message?.content;
+      if (!content) {
+        return res.status(500).json({ message: "Failed to generate audience" });
+      }
+
+      const audienceData = JSON.parse(content);
+      res.json(audienceData);
+    } catch (err) {
+      console.error("Error generating audience:", err);
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({
+          message: err.errors[0].message,
+          field: err.errors[0].path.join("."),
+        });
+      }
+      res.status(500).json({ message: "Failed to generate audience" });
+    }
+  });
+
+  app.post(api.ai.generateAdCopy.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const input = api.ai.generateAdCopy.input.parse(req.body);
+      
+      const prompt = `You are an expert Facebook/Meta ads copywriter. Create compelling ad copy for the following:
+
+Product/Service: ${input.productDescription}
+${input.targetAudience ? `Target Audience: ${input.targetAudience}` : ''}
+${input.tone ? `Tone: ${input.tone}` : 'Tone: Professional and engaging'}
+${input.callToAction ? `Preferred Call to Action: ${input.callToAction}` : ''}
+
+Respond with a JSON object containing:
+- headline: a compelling headline (max 40 characters)
+- primaryText: the main ad copy (max 125 characters for best engagement)
+- callToAction: one of "LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "GET_OFFER", "DOWNLOAD"
+- variations: array of 2 alternative versions, each with headline and primaryText
+
+Respond only with valid JSON, no additional text.`;
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-5-mini",
+        messages: [{ role: "user", content: prompt }],
+        response_format: { type: "json_object" },
+        max_completion_tokens: 1000,
+      });
+
+      const content = response.choices[0]?.message?.content;
+      if (!content) {
+        return res.status(500).json({ message: "Failed to generate ad copy" });
+      }
+
+      const adCopyData = JSON.parse(content);
+      res.json(adCopyData);
+    } catch (err) {
+      console.error("Error generating ad copy:", err);
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({
+          message: err.errors[0].message,
+          field: err.errors[0].path.join("."),
+        });
+      }
+      res.status(500).json({ message: "Failed to generate ad copy" });
     }
   });
 

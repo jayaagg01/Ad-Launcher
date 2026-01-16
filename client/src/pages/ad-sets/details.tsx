@@ -1,10 +1,13 @@
 import { Link, useRoute } from "wouter";
 import { useAdSet } from "@/hooks/use-ad-sets";
+import { useCampaign } from "@/hooks/use-campaigns";
 import { useAds, useCreateAd, useUpdateAd, useDeleteAd } from "@/hooks/use-ads";
+import { useGenerateAdCopy } from "@/hooks/use-ai";
 import DashboardLayout from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
-import { Loader2, ArrowLeft, Plus, MoreHorizontal, Trash2, Edit2, Play, Pause, Image as ImageIcon, Video } from "lucide-react";
+import { Loader2, ArrowLeft, Plus, MoreHorizontal, Trash2, Edit2, Play, Pause, Image as ImageIcon, Video, Sparkles } from "lucide-react";
+import { formatCurrency } from "@/lib/currency";
 import {
   Dialog,
   DialogContent,
@@ -36,8 +39,11 @@ export default function AdSetDetails() {
   const adSetId = parseInt(params?.id || "0");
   
   const { data: adSet, isLoading: adSetLoading } = useAdSet(adSetId);
+  const { data: campaign } = useCampaign(adSet?.campaignId || 0);
   const { data: ads, isLoading: adsLoading } = useAds(adSetId);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  
+  const currency = campaign?.currency || "USD";
 
   if (adSetLoading) {
     return (
@@ -79,14 +85,14 @@ export default function AdSetDetails() {
             <div>
               <div className="flex items-center gap-3">
                 <Link href={`/campaigns/${adSet.campaignId}`}>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 -ml-2 text-slate-400 hover:text-slate-900">
+                  <Button variant="ghost" size="icon" className="h-8 w-8 -ml-2 text-slate-400">
                     <ArrowLeft className="w-5 h-5" />
                   </Button>
                 </Link>
                 <h1 className="text-3xl font-display font-bold text-slate-900">{adSet.name}</h1>
                 <StatusBadge status={adSet.status} />
               </div>
-              <p className="text-slate-500 mt-1 ml-9">Budget: ${adSet.dailyBudget/100}/day</p>
+              <p className="text-slate-500 mt-1 ml-9">Budget: {formatCurrency(adSet.dailyBudget, currency)}/day</p>
             </div>
             <CreateAdDialog 
               adSetId={adSet.id} 
@@ -110,7 +116,7 @@ export default function AdSetDetails() {
               </div>
               <h3 className="text-lg font-medium text-slate-900">No ads created yet</h3>
               <p className="text-slate-500 mt-1 mb-4">Create your first ad creative to launch this ad set.</p>
-              <Button onClick={() => setIsCreateOpen(true)} className="bg-blue-600 hover:bg-blue-700">
+              <Button onClick={() => setIsCreateOpen(true)} className="bg-blue-600">
                 Create Ad
               </Button>
             </div>
@@ -165,7 +171,7 @@ function AdCard({ ad, adSetId }: { ad: any, adSetId: number }) {
           <h3 className="font-bold text-slate-900 line-clamp-1">{ad.name}</h3>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-6 w-6 -mr-2 text-slate-400 hover:text-slate-600">
+              <Button variant="ghost" size="icon" className="h-6 w-6 -mr-2 text-slate-400">
                 <MoreHorizontal className="w-4 h-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -200,6 +206,9 @@ function AdCard({ ad, adSetId }: { ad: any, adSetId: number }) {
 
 function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open: boolean, onOpenChange: (open: boolean) => void }) {
   const createMutation = useCreateAd();
+  const generateAdCopyMutation = useGenerateAdCopy();
+  const [productDescription, setProductDescription] = useState("");
+  const [showAiPanel, setShowAiPanel] = useState(false);
   
   const form = useForm<InsertAd>({
     resolver: zodResolver(insertAdSchema),
@@ -207,12 +216,26 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
       name: "",
       adSetId: adSetId,
       creativeType: "IMAGE",
-      creativeUrl: "", // In a real app, this would be an upload return URL
+      creativeUrl: "",
       headline: "",
       primaryText: "",
       status: "PAUSED"
     }
   });
+
+  const handleGenerateAdCopy = async () => {
+    if (!productDescription.trim()) return;
+    
+    const result = await generateAdCopyMutation.mutateAsync({
+      productDescription,
+    });
+    
+    if (result) {
+      form.setValue("headline", result.headline);
+      form.setValue("primaryText", result.primaryText);
+      setShowAiPanel(false);
+    }
+  };
 
   const onSubmit = (data: InsertAd) => {
     createMutation.mutate({
@@ -222,6 +245,8 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
       onSuccess: () => {
         onOpenChange(false);
         form.reset();
+        setProductDescription("");
+        setShowAiPanel(false);
       }
     });
   };
@@ -229,7 +254,7 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button className="bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-600/20">
+        <Button className="bg-blue-600 shadow-lg shadow-blue-600/20" data-testid="button-create-ad">
           <Plus className="w-4 h-4 mr-2" /> Create Ad
         </Button>
       </DialogTrigger>
@@ -248,7 +273,7 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
                 <FormItem>
                   <FormLabel>Ad Name</FormLabel>
                   <FormControl>
-                    <Input placeholder="e.g. Hero Image Variant A" {...field} />
+                    <Input placeholder="e.g. Hero Image Variant A" {...field} data-testid="input-ad-name" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -264,7 +289,7 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
                     <FormLabel>Format</FormLabel>
                     <Select onValueChange={field.onChange} defaultValue={field.value}>
                       <FormControl>
-                        <SelectTrigger>
+                        <SelectTrigger data-testid="select-creative-type">
                           <SelectValue placeholder="Select format" />
                         </SelectTrigger>
                       </FormControl>
@@ -285,13 +310,69 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
                   <FormItem>
                     <FormLabel>Image URL</FormLabel>
                     <FormControl>
-                      <Input placeholder="https://..." {...field} />
+                      <Input placeholder="https://..." {...field} data-testid="input-creative-url" />
                     </FormControl>
                     <p className="text-[10px] text-slate-500">Paste a URL for this demo.</p>
                     <FormMessage />
                   </FormItem>
                 )}
               />
+            </div>
+
+            <div className="bg-gradient-to-r from-purple-50 to-blue-50 border border-purple-200 rounded-lg p-4">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-purple-500" />
+                  <span className="text-sm font-medium text-purple-700">AI Ad Copy Generator</span>
+                </div>
+                <Button 
+                  type="button" 
+                  variant="ghost" 
+                  size="sm"
+                  onClick={() => setShowAiPanel(!showAiPanel)}
+                  className="text-purple-600 hover:text-purple-700"
+                  data-testid="button-toggle-ai-panel"
+                >
+                  {showAiPanel ? "Hide" : "Use AI"}
+                </Button>
+              </div>
+              
+              {showAiPanel && (
+                <div className="space-y-3 mt-3">
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 mb-1 block">
+                      Describe your product or service
+                    </label>
+                    <Textarea
+                      placeholder="E.g., 'An online fitness coaching platform that offers personalized workout plans...'"
+                      value={productDescription}
+                      onChange={(e) => setProductDescription(e.target.value)}
+                      className="resize-none h-20 text-sm"
+                      data-testid="input-ai-product-description"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={generateAdCopyMutation.isPending || !productDescription.trim()}
+                    onClick={handleGenerateAdCopy}
+                    className="bg-purple-600 hover:bg-purple-700 w-full"
+                    data-testid="button-generate-ad-copy"
+                  >
+                    {generateAdCopyMutation.isPending ? (
+                      <>
+                        <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3 h-3 mr-2" />
+                        Generate Ad Copy
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
             </div>
 
             <FormField
@@ -301,7 +382,7 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
                 <FormItem>
                   <FormLabel>Headline</FormLabel>
                   <FormControl>
-                    <Input placeholder="Chat with us today" {...field} value={field.value || ''} />
+                    <Input placeholder="Chat with us today" {...field} value={field.value || ''} data-testid="input-headline" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -320,6 +401,7 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
                       className="resize-none h-24"
                       {...field} 
                       value={field.value || ''}
+                      data-testid="input-primary-text"
                     />
                   </FormControl>
                   <FormMessage />
@@ -329,7 +411,7 @@ function CreateAdDialog({ adSetId, open, onOpenChange }: { adSetId: number, open
 
             <DialogFooter className="mt-6">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600 hover:bg-blue-700">
+              <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600" data-testid="button-submit-ad">
                 {createMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 Publish Ad
               </Button>

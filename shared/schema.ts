@@ -30,6 +30,7 @@ export const campaigns = pgTable("campaigns", {
   name: text("name").notNull(),
   objective: text("objective").notNull(), // e.g., 'OUTCOME_TRAFFIC', 'OUTCOME_SALES'
   status: text("status").notNull().default("PAUSED"), // 'ACTIVE', 'PAUSED', 'ARCHIVED'
+  currency: text("currency").notNull().default("USD"), // 'USD', 'INR'
   syncStatus: text("sync_status").default("NOT_SYNCED"), // 'NOT_SYNCED', 'SYNCED', 'SYNC_FAILED'
   lastSyncAt: timestamp("last_sync_at"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -42,7 +43,13 @@ export const adSets = pgTable("ad_sets", {
   metaAdSetId: text("meta_ad_set_id"), // Meta's ad set ID after sync
   name: text("name").notNull(),
   targeting: jsonb("targeting").$type<Record<string, any>>().default({}), // Age, location, interests
-  dailyBudget: integer("daily_budget").notNull(), // In cents
+  targetingAgeMin: integer("targeting_age_min").default(18),
+  targetingAgeMax: integer("targeting_age_max").default(65),
+  targetingGender: text("targeting_gender").default("ALL"), // 'MALE', 'FEMALE', 'ALL'
+  targetingLocations: text("targeting_locations").array().default([]), // Country codes
+  targetingInterests: text("targeting_interests").array().default([]), // Interest keywords
+  optimizationGoal: text("optimization_goal").default("LINK_CLICKS"), // 'LINK_CLICKS', 'IMPRESSIONS', 'CONVERSIONS'
+  dailyBudget: integer("daily_budget").notNull(), // In smallest currency unit (cents/paise)
   status: text("status").notNull().default("PAUSED"),
   syncStatus: text("sync_status").default("NOT_SYNCED"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -58,10 +65,30 @@ export const ads = pgTable("ads", {
   creativeUrl: text("creative_url").notNull(),
   headline: text("headline"),
   primaryText: text("primary_text"),
+  callToAction: text("call_to_action").default("LEARN_MORE"),
+  destinationUrl: text("destination_url"),
   status: text("status").notNull().default("PAUSED"),
   syncStatus: text("sync_status").default("NOT_SYNCED"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Leads and Conversions tracking
+export const leads = pgTable("leads", {
+  id: serial("id").primaryKey(),
+  campaignId: integer("campaign_id").references(() => campaigns.id),
+  adSetId: integer("ad_set_id").references(() => adSets.id),
+  adId: integer("ad_id").references(() => ads.id),
+  type: text("type").notNull().default("LEAD"), // 'LEAD', 'CONVERSION', 'PURCHASE'
+  name: text("name"),
+  email: text("email"),
+  phone: text("phone"),
+  value: integer("value"), // Revenue value in smallest currency unit
+  currency: text("currency").default("USD"),
+  source: text("source"), // 'META', 'MANUAL', 'WEBHOOK'
+  externalId: text("external_id"), // ID from Meta or other sources
+  metadata: jsonb("metadata").$type<Record<string, any>>().default({}),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
 // === RELATIONS ===
@@ -129,6 +156,11 @@ export const insertAdSchema = createInsertSchema(ads).omit({
   updatedAt: true 
 });
 
+export const insertLeadSchema = createInsertSchema(leads).omit({ 
+  id: true, 
+  createdAt: true,
+});
+
 // === EXPLICIT TYPES ===
 
 export type MetaAccount = typeof metaAccounts.$inferSelect;
@@ -142,3 +174,6 @@ export type InsertAdSet = z.infer<typeof insertAdSetSchema>;
 
 export type Ad = typeof ads.$inferSelect;
 export type InsertAd = z.infer<typeof insertAdSchema>;
+
+export type Lead = typeof leads.$inferSelect;
+export type InsertLead = z.infer<typeof insertLeadSchema>;

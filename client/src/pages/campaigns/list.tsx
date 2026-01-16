@@ -141,7 +141,7 @@ function CampaignRow({ campaign }: { campaign: any }) {
       <TableCell className="text-right">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-slate-600">
+            <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400">
               <MoreHorizontal className="w-4 h-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -184,7 +184,8 @@ function CreateCampaignDialog({ open, onOpenChange }: { open: boolean, onOpenCha
     defaultValues: {
       name: "",
       objective: "OUTCOME_TRAFFIC",
-      status: "PAUSED"
+      status: "PAUSED",
+      currency: "USD"
     }
   });
 
@@ -200,7 +201,7 @@ function CreateCampaignDialog({ open, onOpenChange }: { open: boolean, onOpenCha
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button className="bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-600/20">
+        <Button className="bg-blue-600 shadow-lg shadow-blue-600/20">
           <Plus className="w-4 h-4 mr-2" /> New Campaign
         </Button>
       </DialogTrigger>
@@ -250,9 +251,31 @@ function CreateCampaignDialog({ open, onOpenChange }: { open: boolean, onOpenCha
               )}
             />
 
+            <FormField
+              control={form.control}
+              name="currency"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Currency</FormLabel>
+                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select currency" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="USD">USD - US Dollar ($)</SelectItem>
+                      <SelectItem value="INR">INR - Indian Rupee (Rs)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600 hover:bg-blue-700">
+              <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600">
                 {createMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 Create Campaign
               </Button>

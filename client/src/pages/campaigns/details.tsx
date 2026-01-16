@@ -3,12 +3,15 @@ import { useCampaign, useUpdateCampaign } from "@/hooks/use-campaigns";
 import { useAdSets, useCreateAdSet, useUpdateAdSet, useDeleteAdSet } from "@/hooks/use-ad-sets";
 import { useMetaAccounts } from "@/hooks/use-meta-accounts";
 import { useSyncCampaign, useSyncAdSet } from "@/hooks/use-sync";
+import { useGenerateAudience } from "@/hooks/use-ai";
 import DashboardLayout from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, ArrowLeft, Plus, MoreHorizontal, Edit2, Trash2, Play, Pause, RefreshCw, CheckCircle2, AlertCircle, Cloud } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Loader2, ArrowLeft, Plus, MoreHorizontal, Edit2, Trash2, Play, Pause, RefreshCw, CheckCircle2, AlertCircle, Cloud, Sparkles, Users, MapPin, Target } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
+import { formatCurrency, getCurrencyLabel, getCurrencySymbol } from "@/lib/currency";
 import {
   Table,
   TableBody,
@@ -131,7 +134,7 @@ export default function CampaignDetails() {
             <div>
               <div className="flex items-center gap-3">
                 <Link href="/campaigns">
-                  <Button variant="ghost" size="icon" className="h-8 w-8 -ml-2 text-slate-400 hover:text-slate-900">
+                  <Button variant="ghost" size="icon" className="h-8 w-8 -ml-2 text-slate-400">
                     <ArrowLeft className="w-5 h-5" />
                   </Button>
                 </Link>
@@ -141,7 +144,8 @@ export default function CampaignDetails() {
               <p className="text-slate-500 mt-1 ml-9">Objective: {campaign.objective}</p>
             </div>
             <CreateAdSetDialog 
-              campaignId={campaign.id} 
+              campaignId={campaign.id}
+              currency={campaign.currency}
               open={isCreateOpen} 
               onOpenChange={setIsCreateOpen} 
             />
@@ -213,7 +217,7 @@ export default function CampaignDetails() {
           <div className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm">
             <p className="text-sm font-medium text-slate-500 mb-1">Total Budget</p>
             <p className="text-2xl font-bold text-slate-900">
-              ${adSets?.reduce((acc, curr) => acc + curr.dailyBudget, 0) / 100 || 0}/day
+              {formatCurrency(adSets?.reduce((acc, curr) => acc + curr.dailyBudget, 0) || 0, campaign.currency)}/day
             </p>
           </div>
           <div className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm">
@@ -222,7 +226,7 @@ export default function CampaignDetails() {
           </div>
           <div className="bg-white p-5 rounded-xl border border-slate-100 shadow-sm">
             <p className="text-sm font-medium text-slate-500 mb-1">Spend</p>
-            <p className="text-2xl font-bold text-slate-900">$245.00</p>
+            <p className="text-2xl font-bold text-slate-900">{formatCurrency(24500, campaign.currency)}</p>
           </div>
         </div>
 
@@ -255,7 +259,7 @@ export default function CampaignDetails() {
                   </TableRow>
                 ) : (
                   adSets?.map((adSet) => (
-                    <AdSetRow key={adSet.id} adSet={adSet} campaignId={campaign.id} />
+                    <AdSetRow key={adSet.id} adSet={adSet} campaignId={campaign.id} currency={campaign.currency} />
                   ))
                 )}
               </TableBody>
@@ -267,7 +271,7 @@ export default function CampaignDetails() {
   );
 }
 
-function AdSetRow({ adSet, campaignId }: { adSet: any, campaignId: number }) {
+function AdSetRow({ adSet, campaignId, currency }: { adSet: any, campaignId: number, currency: string }) {
   const updateMutation = useUpdateAdSet();
   const deleteMutation = useDeleteAdSet();
   const syncMutation = useSyncAdSet();
@@ -320,7 +324,7 @@ function AdSetRow({ adSet, campaignId }: { adSet: any, campaignId: number }) {
       <TableCell>
         <StatusBadge status={adSet.status} />
       </TableCell>
-      <TableCell className="text-slate-600">${adSet.dailyBudget / 100}/day</TableCell>
+      <TableCell className="text-slate-600">{formatCurrency(adSet.dailyBudget, currency)}/day</TableCell>
       <TableCell className="text-slate-500 text-sm max-w-[200px] truncate">
         {JSON.stringify(adSet.targeting)}
       </TableCell>
@@ -342,7 +346,7 @@ function AdSetRow({ adSet, campaignId }: { adSet: any, campaignId: number }) {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-slate-600">
+              <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400">
                 <MoreHorizontal className="w-4 h-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -378,8 +382,19 @@ function AdSetRow({ adSet, campaignId }: { adSet: any, campaignId: number }) {
   );
 }
 
-function CreateAdSetDialog({ campaignId, open, onOpenChange }: { campaignId: number, open: boolean, onOpenChange: (open: boolean) => void }) {
+function CreateAdSetDialog({ campaignId, currency, open, onOpenChange }: { campaignId: number, currency: string, open: boolean, onOpenChange: (open: boolean) => void }) {
   const createMutation = useCreateAdSet();
+  const generateAudienceMutation = useGenerateAudience();
+  const [productDescription, setProductDescription] = useState("");
+  const [showAiPanel, setShowAiPanel] = useState(false);
+  const [generatedAudience, setGeneratedAudience] = useState<{
+    ageMin: number;
+    ageMax: number;
+    gender: string;
+    locations: string[];
+    interests: string[];
+    summary: string;
+  } | null>(null);
   
   const form = useForm<InsertAdSet>({
     resolver: zodResolver(insertAdSetSchema),
@@ -388,12 +403,41 @@ function CreateAdSetDialog({ campaignId, open, onOpenChange }: { campaignId: num
       campaignId: campaignId,
       dailyBudget: 2000,
       status: "PAUSED",
-      targeting: { age: "18-65", location: "US" }
+      targeting: { age: "18-65", location: "US" },
+      targetingAgeMin: 18,
+      targetingAgeMax: 65,
+      targetingGender: "ALL",
+      targetingLocations: ["US"],
+      targetingInterests: [],
     }
   });
 
+  const handleGenerateAudience = async () => {
+    if (!productDescription.trim()) return;
+    
+    const result = await generateAudienceMutation.mutateAsync({
+      productDescription,
+    });
+    
+    if (result) {
+      setGeneratedAudience(result);
+      form.setValue("targetingAgeMin", result.ageMin);
+      form.setValue("targetingAgeMax", result.ageMax);
+      form.setValue("targetingGender", result.gender);
+      form.setValue("targetingLocations", result.locations);
+      form.setValue("targetingInterests", result.interests);
+      form.setValue("targeting", {
+        age_min: result.ageMin,
+        age_max: result.ageMax,
+        gender: result.gender,
+        locations: result.locations,
+        interests: result.interests,
+      });
+      setShowAiPanel(false);
+    }
+  };
+
   const onSubmit = (data: InsertAdSet) => {
-    // Ensure numeric coercion if needed, though zodResolver handles types well usually
     createMutation.mutate({
       ...data,
       campaignId: Number(campaignId), 
@@ -402,6 +446,9 @@ function CreateAdSetDialog({ campaignId, open, onOpenChange }: { campaignId: num
       onSuccess: () => {
         onOpenChange(false);
         form.reset();
+        setProductDescription("");
+        setGeneratedAudience(null);
+        setShowAiPanel(false);
       }
     });
   };
@@ -409,11 +456,11 @@ function CreateAdSetDialog({ campaignId, open, onOpenChange }: { campaignId: num
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button className="bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-600/20">
+        <Button className="bg-blue-600 shadow-lg shadow-blue-600/20" data-testid="button-create-adset">
           <Plus className="w-4 h-4 mr-2" /> Create Ad Set
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Create Ad Set</DialogTitle>
           <DialogDescription>Define your audience and budget.</DialogDescription>
@@ -428,7 +475,7 @@ function CreateAdSetDialog({ campaignId, open, onOpenChange }: { campaignId: num
                 <FormItem>
                   <FormLabel>Ad Set Name</FormLabel>
                   <FormControl>
-                    <Input placeholder="e.g. US 18-35 Tech Interests" {...field} />
+                    <Input placeholder="e.g. US 18-35 Tech Interests" {...field} data-testid="input-adset-name" />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -440,30 +487,121 @@ function CreateAdSetDialog({ campaignId, open, onOpenChange }: { campaignId: num
               name="dailyBudget"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Daily Budget (Cents)</FormLabel>
+                  <FormLabel>Daily Budget ({getCurrencyLabel(currency)})</FormLabel>
                   <FormControl>
-                    <Input type="number" placeholder="2000" {...field} onChange={e => field.onChange(parseInt(e.target.value))} />
+                    <Input type="number" placeholder="2000" {...field} onChange={e => field.onChange(parseInt(e.target.value))} data-testid="input-daily-budget" />
                   </FormControl>
-                  <p className="text-xs text-slate-500">Enter amount in cents (e.g., 2000 = $20.00)</p>
+                  <p className="text-xs text-slate-500">Enter amount in {getCurrencyLabel(currency)} (e.g., 2000 = {getCurrencySymbol(currency)}20.00)</p>
                   <FormMessage />
                 </FormItem>
               )}
             />
 
-            {/* Simplified targeting UI for this demo */}
-            <div className="p-4 bg-slate-50 rounded-lg border border-slate-100 text-sm text-slate-600">
-              <p className="font-medium mb-1">Default Targeting Applied:</p>
-              <ul className="list-disc pl-4 space-y-1">
-                <li>Location: United States</li>
-                <li>Age: 18-65+</li>
-                <li>Detailed Targeting: Automatic</li>
-              </ul>
-              <p className="mt-2 text-xs italic">Advanced targeting controls coming soon.</p>
+            <div className="bg-gradient-to-r from-purple-50 to-blue-50 border border-purple-200 rounded-lg p-4">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-purple-500" />
+                  <span className="text-sm font-medium text-purple-700">AI Audience Generator</span>
+                </div>
+                <Button 
+                  type="button" 
+                  variant="ghost" 
+                  size="sm"
+                  onClick={() => setShowAiPanel(!showAiPanel)}
+                  className="text-purple-600 hover:text-purple-700"
+                  data-testid="button-toggle-ai-audience"
+                >
+                  {showAiPanel ? "Hide" : "Use AI"}
+                </Button>
+              </div>
+              
+              {showAiPanel && (
+                <div className="space-y-3 mt-3">
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 mb-1 block">
+                      Describe your product or service
+                    </label>
+                    <Textarea
+                      placeholder="E.g., 'A mobile app for budget tracking and personal finance management targeting young professionals...'"
+                      value={productDescription}
+                      onChange={(e) => setProductDescription(e.target.value)}
+                      className="resize-none h-20 text-sm"
+                      data-testid="input-ai-audience-description"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={generateAudienceMutation.isPending || !productDescription.trim()}
+                    onClick={handleGenerateAudience}
+                    className="bg-purple-600 hover:bg-purple-700 w-full"
+                    data-testid="button-generate-audience"
+                  >
+                    {generateAudienceMutation.isPending ? (
+                      <>
+                        <Loader2 className="w-3 h-3 mr-2 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3 h-3 mr-2" />
+                        Generate Audience
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
+
+              {generatedAudience && (
+                <div className="mt-4 space-y-3 border-t border-purple-200 pt-4">
+                  <p className="text-xs font-medium text-purple-700">AI-Generated Audience:</p>
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div className="flex items-start gap-2">
+                      <Users className="w-4 h-4 text-slate-500 mt-0.5" />
+                      <div>
+                        <p className="font-medium text-slate-700">Age & Gender</p>
+                        <p className="text-slate-500">{generatedAudience.ageMin}-{generatedAudience.ageMax}, {generatedAudience.gender}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-slate-500 mt-0.5" />
+                      <div>
+                        <p className="font-medium text-slate-700">Locations</p>
+                        <p className="text-slate-500">{generatedAudience.locations.join(", ")}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <Target className="w-4 h-4 text-slate-500 mt-0.5" />
+                    <div>
+                      <p className="font-medium text-slate-700">Interests</p>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {generatedAudience.interests.map((interest, i) => (
+                          <Badge key={i} variant="secondary" className="text-xs">{interest}</Badge>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-600 italic bg-white/50 p-2 rounded">{generatedAudience.summary}</p>
+                </div>
+              )}
             </div>
+
+            {!generatedAudience && (
+              <div className="p-4 bg-slate-50 rounded-lg border border-slate-100 text-sm text-slate-600">
+                <p className="font-medium mb-1">Default Targeting Applied:</p>
+                <ul className="list-disc pl-4 space-y-1">
+                  <li>Location: United States</li>
+                  <li>Age: 18-65+</li>
+                  <li>Detailed Targeting: Automatic</li>
+                </ul>
+                <p className="mt-2 text-xs italic">Use AI above to generate optimized targeting!</p>
+              </div>
+            )}
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600 hover:bg-blue-700">
+              <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600" data-testid="button-submit-adset">
                 {createMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 Create Ad Set
               </Button>

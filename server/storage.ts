@@ -1,11 +1,12 @@
 import { db } from "./db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { 
-    campaigns, adSets, ads, metaAccounts,
+    campaigns, adSets, ads, metaAccounts, leads,
     type Campaign, type InsertCampaign,
     type AdSet, type InsertAdSet,
     type Ad, type InsertAd,
-    type MetaAccount, type InsertMetaAccount
+    type MetaAccount, type InsertMetaAccount,
+    type Lead, type InsertLead
 } from "@shared/schema";
 import { authStorage, type IAuthStorage } from "./replit_integrations/auth/storage";
 
@@ -38,6 +39,14 @@ export interface IStorage extends IAuthStorage {
     createAd(ad: InsertAd): Promise<Ad>;
     updateAd(id: number, ad: Partial<InsertAd>): Promise<Ad | undefined>;
     deleteAd(id: number): Promise<void>;
+
+    // Leads
+    getLeadsByCampaign(campaignId: number): Promise<Lead[]>;
+    getLeadsByAdSet(adSetId: number): Promise<Lead[]>;
+    getLeadsByAd(adId: number): Promise<Lead[]>;
+    getLead(id: number): Promise<Lead | undefined>;
+    createLead(lead: InsertLead): Promise<Lead>;
+    deleteLead(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -145,6 +154,39 @@ export class DatabaseStorage implements IStorage {
 
     async deleteAd(id: number): Promise<void> {
         await db.delete(ads).where(eq(ads.id, id));
+    }
+
+    // Leads
+    async getLeadsByCampaign(campaignId: number): Promise<Lead[]> {
+        return await db.select().from(leads)
+            .where(eq(leads.campaignId, campaignId))
+            .orderBy(desc(leads.createdAt));
+    }
+
+    async getLeadsByAdSet(adSetId: number): Promise<Lead[]> {
+        return await db.select().from(leads)
+            .where(eq(leads.adSetId, adSetId))
+            .orderBy(desc(leads.createdAt));
+    }
+
+    async getLeadsByAd(adId: number): Promise<Lead[]> {
+        return await db.select().from(leads)
+            .where(eq(leads.adId, adId))
+            .orderBy(desc(leads.createdAt));
+    }
+
+    async getLead(id: number): Promise<Lead | undefined> {
+        const [lead] = await db.select().from(leads).where(eq(leads.id, id));
+        return lead;
+    }
+
+    async createLead(lead: InsertLead): Promise<Lead> {
+        const [newLead] = await db.insert(leads).values(lead).returning();
+        return newLead;
+    }
+
+    async deleteLead(id: number): Promise<void> {
+        await db.delete(leads).where(eq(leads.id, id));
     }
 }
 

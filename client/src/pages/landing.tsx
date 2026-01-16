@@ -36,12 +36,12 @@ export default function LandingPage() {
             </div>
             <div className="flex items-center gap-4">
               <a href="/api/login">
-                <Button variant="ghost" className="font-medium text-slate-600 hover:text-blue-600">
+                <Button variant="ghost" className="font-medium text-slate-600">
                   Log in
                 </Button>
               </a>
               <a href="/api/login">
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-lg shadow-blue-600/25 transition-all hover:scale-105">
+                <Button className="bg-blue-600 text-white font-medium shadow-lg shadow-blue-600/25">
                   Get Started Free
                 </Button>
               </a>
@@ -70,11 +70,11 @@ export default function LandingPage() {
               </p>
               <div className="flex flex-col sm:flex-row gap-4">
                 <a href="/api/login">
-                  <Button size="lg" className="w-full sm:w-auto text-lg h-12 px-8 bg-blue-600 hover:bg-blue-700 shadow-xl shadow-blue-600/20">
+                  <Button size="lg" className="w-full sm:w-auto text-lg h-12 px-8 bg-blue-600 shadow-xl shadow-blue-600/20">
                     Start Creating Ads <ArrowRight className="ml-2 w-5 h-5" />
                   </Button>
                 </a>
-                <Button size="lg" variant="outline" className="w-full sm:w-auto text-lg h-12 px-8 border-slate-200 text-slate-700 hover:bg-slate-50">
+                <Button size="lg" variant="outline" className="w-full sm:w-auto text-lg h-12 px-8 border-slate-200 text-slate-700">
                   View Demo
                 </Button>
               </div>
