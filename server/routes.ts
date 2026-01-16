@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import { randomBytes } from "crypto";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
@@ -61,11 +62,15 @@ export async function registerRoutes(
     res.json(campaigns);
   });
 
-  app.get(api.campaigns.get.path, isAuthenticated, async (req, res) => {
+  app.get(api.campaigns.get.path, isAuthenticated, async (req: any, res) => {
     const id = parseInt(req.params.id);
+    const userId = req.user.claims.sub;
     const campaign = await storage.getCampaign(id);
     if (!campaign) {
       return res.status(404).json({ message: "Campaign not found" });
+    }
+    if (campaign.userId !== userId) {
+      return res.status(403).json({ message: "Access denied" });
     }
     res.json(campaign);
   });
@@ -88,12 +93,17 @@ export async function registerRoutes(
     }
   });
 
-  app.patch(api.campaigns.update.path, isAuthenticated, async (req, res) => {
+  app.patch(api.campaigns.update.path, isAuthenticated, async (req: any, res) => {
       try {
           const id = parseInt(req.params.id);
+          const userId = req.user.claims.sub;
+          const existingCampaign = await storage.getCampaign(id);
+          if (!existingCampaign) return res.status(404).json({message: "Campaign not found"});
+          if (existingCampaign.userId !== userId) {
+            return res.status(403).json({ message: "Access denied" });
+          }
           const input = api.campaigns.update.input.parse(req.body);
           const campaign = await storage.updateCampaign(id, input);
-          if (!campaign) return res.status(404).json({message: "Campaign not found"});
           res.json(campaign);
       } catch (err) {
         if (err instanceof z.ZodError) {
@@ -106,32 +116,60 @@ export async function registerRoutes(
       }
   });
 
-  app.delete(api.campaigns.delete.path, isAuthenticated, async (req, res) => {
+  app.delete(api.campaigns.delete.path, isAuthenticated, async (req: any, res) => {
       const id = parseInt(req.params.id);
+      const userId = req.user.claims.sub;
+      const campaign = await storage.getCampaign(id);
+      if (!campaign) return res.status(404).json({message: "Campaign not found"});
+      if (campaign.userId !== userId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
       await storage.deleteCampaign(id);
       res.status(204).send();
   });
 
 
   // === Ad Sets ===
-  app.get(api.adSets.list.path, isAuthenticated, async (req, res) => {
+  // Helper to verify campaign ownership
+  async function verifyCampaignOwnership(campaignId: number, userId: string) {
+    const campaign = await storage.getCampaign(campaignId);
+    if (!campaign) return { error: "Campaign not found", status: 404 };
+    if (campaign.userId !== userId) return { error: "Access denied", status: 403 };
+    return { campaign };
+  }
+
+  // Helper to verify ad set ownership via campaign
+  async function verifyAdSetOwnership(adSetId: number, userId: string) {
+    const adSet = await storage.getAdSet(adSetId);
+    if (!adSet) return { error: "Ad Set not found", status: 404 };
+    const result = await verifyCampaignOwnership(adSet.campaignId, userId);
+    if (result.error) return result;
+    return { adSet, campaign: result.campaign };
+  }
+
+  app.get(api.adSets.list.path, isAuthenticated, async (req: any, res) => {
     const campaignId = parseInt(req.params.campaignId);
+    const userId = req.user.claims.sub;
+    const result = await verifyCampaignOwnership(campaignId, userId);
+    if (result.error) return res.status(result.status!).json({ message: result.error });
     const adSets = await storage.getAdSets(campaignId);
     res.json(adSets);
   });
 
-  app.get(api.adSets.get.path, isAuthenticated, async (req, res) => {
+  app.get(api.adSets.get.path, isAuthenticated, async (req: any, res) => {
     const id = parseInt(req.params.id);
-    const adSet = await storage.getAdSet(id);
-    if (!adSet) {
-      return res.status(404).json({ message: "Ad Set not found" });
-    }
-    res.json(adSet);
+    const userId = req.user.claims.sub;
+    const result = await verifyAdSetOwnership(id, userId);
+    if (result.error) return res.status(result.status!).json({ message: result.error });
+    res.json(result.adSet);
   });
 
-  app.post(api.adSets.create.path, isAuthenticated, async (req, res) => {
+  app.post(api.adSets.create.path, isAuthenticated, async (req: any, res) => {
     try {
       const input = api.adSets.create.input.parse(req.body);
+      const userId = req.user.claims.sub;
+      const result = await verifyCampaignOwnership(input.campaignId, userId);
+      if (result.error) return res.status(result.status!).json({ message: result.error });
       const adSet = await storage.createAdSet(input);
       res.status(201).json(adSet);
     } catch (err) {
@@ -145,12 +183,14 @@ export async function registerRoutes(
     }
   });
 
-  app.patch(api.adSets.update.path, isAuthenticated, async (req, res) => {
+  app.patch(api.adSets.update.path, isAuthenticated, async (req: any, res) => {
       try {
           const id = parseInt(req.params.id);
+          const userId = req.user.claims.sub;
+          const result = await verifyAdSetOwnership(id, userId);
+          if (result.error) return res.status(result.status!).json({ message: result.error });
           const input = api.adSets.update.input.parse(req.body);
           const adSet = await storage.updateAdSet(id, input);
-          if (!adSet) return res.status(404).json({message: "Ad Set not found"});
           res.json(adSet);
       } catch (err) {
         if (err instanceof z.ZodError) {
@@ -163,32 +203,49 @@ export async function registerRoutes(
       }
   });
 
-  app.delete(api.adSets.delete.path, isAuthenticated, async (req, res) => {
+  app.delete(api.adSets.delete.path, isAuthenticated, async (req: any, res) => {
       const id = parseInt(req.params.id);
+      const userId = req.user.claims.sub;
+      const result = await verifyAdSetOwnership(id, userId);
+      if (result.error) return res.status(result.status!).json({ message: result.error });
       await storage.deleteAdSet(id);
       res.status(204).send();
   });
 
 
   // === Ads ===
-  app.get(api.ads.list.path, isAuthenticated, async (req, res) => {
+  // Helper to verify ad ownership via ad set and campaign
+  async function verifyAdOwnership(adId: number, userId: string) {
+    const ad = await storage.getAd(adId);
+    if (!ad) return { error: "Ad not found", status: 404 };
+    const result = await verifyAdSetOwnership(ad.adSetId, userId);
+    if (result.error) return result;
+    return { ad, adSet: result.adSet, campaign: result.campaign };
+  }
+
+  app.get(api.ads.list.path, isAuthenticated, async (req: any, res) => {
     const adSetId = parseInt(req.params.adSetId);
+    const userId = req.user.claims.sub;
+    const result = await verifyAdSetOwnership(adSetId, userId);
+    if (result.error) return res.status(result.status!).json({ message: result.error });
     const ads = await storage.getAds(adSetId);
     res.json(ads);
   });
 
-  app.get(api.ads.get.path, isAuthenticated, async (req, res) => {
+  app.get(api.ads.get.path, isAuthenticated, async (req: any, res) => {
     const id = parseInt(req.params.id);
-    const ad = await storage.getAd(id);
-    if (!ad) {
-      return res.status(404).json({ message: "Ad not found" });
-    }
-    res.json(ad);
+    const userId = req.user.claims.sub;
+    const result = await verifyAdOwnership(id, userId);
+    if (result.error) return res.status(result.status!).json({ message: result.error });
+    res.json(result.ad);
   });
 
-  app.post(api.ads.create.path, isAuthenticated, async (req, res) => {
+  app.post(api.ads.create.path, isAuthenticated, async (req: any, res) => {
     try {
       const input = api.ads.create.input.parse(req.body);
+      const userId = req.user.claims.sub;
+      const result = await verifyAdSetOwnership(input.adSetId, userId);
+      if (result.error) return res.status(result.status!).json({ message: result.error });
       const ad = await storage.createAd(input);
       res.status(201).json(ad);
     } catch (err) {
@@ -202,12 +259,14 @@ export async function registerRoutes(
     }
   });
 
-    app.patch(api.ads.update.path, isAuthenticated, async (req, res) => {
+  app.patch(api.ads.update.path, isAuthenticated, async (req: any, res) => {
       try {
           const id = parseInt(req.params.id);
+          const userId = req.user.claims.sub;
+          const result = await verifyAdOwnership(id, userId);
+          if (result.error) return res.status(result.status!).json({ message: result.error });
           const input = api.ads.update.input.parse(req.body);
           const ad = await storage.updateAd(id, input);
-          if (!ad) return res.status(404).json({message: "Ad not found"});
           res.json(ad);
       } catch (err) {
         if (err instanceof z.ZodError) {
@@ -220,8 +279,11 @@ export async function registerRoutes(
       }
   });
 
-  app.delete(api.ads.delete.path, isAuthenticated, async (req, res) => {
+  app.delete(api.ads.delete.path, isAuthenticated, async (req: any, res) => {
       const id = parseInt(req.params.id);
+      const userId = req.user.claims.sub;
+      const result = await verifyAdOwnership(id, userId);
+      if (result.error) return res.status(result.status!).json({ message: result.error });
       await storage.deleteAd(id);
       res.status(204).send();
   });
@@ -234,17 +296,29 @@ export async function registerRoutes(
     res.json(accounts);
   });
 
-  app.get(api.metaAccounts.get.path, isAuthenticated, async (req, res) => {
+  app.get(api.metaAccounts.get.path, isAuthenticated, async (req: any, res) => {
     const id = parseInt(req.params.id);
+    const userId = req.user.claims.sub;
     const account = await storage.getMetaAccount(id);
     if (!account) {
       return res.status(404).json({ message: "Meta account not found" });
     }
+    if (account.userId !== userId) {
+      return res.status(403).json({ message: "Access denied" });
+    }
     res.json(account);
   });
 
-  app.delete(api.metaAccounts.delete.path, isAuthenticated, async (req, res) => {
+  app.delete(api.metaAccounts.delete.path, isAuthenticated, async (req: any, res) => {
     const id = parseInt(req.params.id);
+    const userId = req.user.claims.sub;
+    const account = await storage.getMetaAccount(id);
+    if (!account) {
+      return res.status(404).json({ message: "Meta account not found" });
+    }
+    if (account.userId !== userId) {
+      return res.status(403).json({ message: "Access denied" });
+    }
     await storage.deleteMetaAccount(id);
     res.status(204).send();
   });
@@ -252,10 +326,20 @@ export async function registerRoutes(
   // Meta OAuth callback - exchange code for token and save account
   app.get('/api/meta/callback', isAuthenticated, async (req: any, res) => {
     try {
-      const { code } = req.query;
+      const { code, state } = req.query;
       if (!code) {
         return res.status(400).json({ message: "Missing authorization code" });
       }
+
+      // Validate OAuth state to prevent CSRF
+      const expectedState = req.session.metaOAuthState;
+      if (!state || !expectedState || state !== expectedState) {
+        console.error('OAuth state mismatch:', { received: state, expected: expectedState });
+        return res.redirect('/settings?meta_error=' + encodeURIComponent('Invalid OAuth state. Please try again.'));
+      }
+      
+      // Clear state after validation
+      delete req.session.metaOAuthState;
 
       const userId = req.user.claims.sub;
       const protocol = req.headers['x-forwarded-proto'] || req.protocol;
@@ -288,6 +372,10 @@ export async function registerRoutes(
     const protocol = req.headers['x-forwarded-proto'] || req.protocol;
     const redirectUri = `${protocol}://${req.hostname}/api/meta/callback`;
     
+    // Generate and store OAuth state for CSRF protection
+    const state = randomBytes(32).toString('hex');
+    req.session.metaOAuthState = state;
+    
     const scopes = [
       'ads_management',
       'ads_read',
@@ -295,7 +383,7 @@ export async function registerRoutes(
       'public_profile'
     ].join(',');
 
-    const url = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scopes}&response_type=code`;
+    const url = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scopes}&response_type=code&state=${state}`;
     
     res.json({ url });
   });
@@ -360,10 +448,16 @@ export async function registerRoutes(
   app.post(api.campaigns.sync.path, isAuthenticated, async (req: any, res) => {
     try {
       const id = parseInt(req.params.id);
+      const userId = req.user.claims.sub;
       const campaign = await storage.getCampaign(id);
       
       if (!campaign) {
         return res.status(404).json({ message: "Campaign not found" });
+      }
+
+      // Verify campaign ownership
+      if (campaign.userId !== userId) {
+        return res.status(403).json({ message: "Access denied" });
       }
 
       if (!campaign.metaAccountId) {
@@ -373,6 +467,11 @@ export async function registerRoutes(
       const metaAccount = await storage.getMetaAccount(campaign.metaAccountId);
       if (!metaAccount) {
         return res.status(400).json({ message: "Meta account not found" });
+      }
+
+      // Verify Meta account belongs to the same user
+      if (metaAccount.userId !== userId) {
+        return res.status(403).json({ message: "Access denied to Meta account" });
       }
 
       const metaApi = new MetaApiService(metaAccount.accessToken, metaAccount.adAccountId);

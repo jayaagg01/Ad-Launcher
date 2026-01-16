@@ -1,10 +1,14 @@
 import { Link, useRoute } from "wouter";
-import { useCampaign } from "@/hooks/use-campaigns";
+import { useCampaign, useUpdateCampaign } from "@/hooks/use-campaigns";
 import { useAdSets, useCreateAdSet, useUpdateAdSet, useDeleteAdSet } from "@/hooks/use-ad-sets";
+import { useMetaAccounts } from "@/hooks/use-meta-accounts";
+import { useSyncCampaign } from "@/hooks/use-sync";
 import DashboardLayout from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
-import { Loader2, ArrowLeft, Plus, MoreHorizontal, Edit2, Trash2, Play, Pause } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, ArrowLeft, Plus, MoreHorizontal, Edit2, Trash2, Play, Pause, RefreshCw, CheckCircle2, AlertCircle, Cloud } from "lucide-react";
+import { SiFacebook } from "react-icons/si";
 import {
   Table,
   TableBody,
@@ -32,6 +36,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertAdSetSchema, type InsertAdSet } from "@shared/routes";
@@ -44,7 +49,49 @@ export default function CampaignDetails() {
   
   const { data: campaign, isLoading: campaignLoading } = useCampaign(campaignId);
   const { data: adSets, isLoading: adSetsLoading } = useAdSets(campaignId);
+  const { data: metaAccounts } = useMetaAccounts();
+  const updateCampaignMutation = useUpdateCampaign();
+  const syncMutation = useSyncCampaign();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+  const handleMetaAccountChange = (accountId: string) => {
+    updateCampaignMutation.mutate({ 
+      id: campaignId, 
+      metaAccountId: accountId === "none" ? undefined : parseInt(accountId)
+    } as any);
+  };
+
+  const handleSync = () => {
+    syncMutation.mutate(campaignId);
+  };
+
+  const selectedMetaAccount = metaAccounts?.find(a => a.id === campaign?.metaAccountId);
+  const syncStatusBadge = () => {
+    if (!campaign) return null;
+    switch (campaign.syncStatus) {
+      case 'SYNCED':
+        return (
+          <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
+            <CheckCircle2 className="w-3 h-3 mr-1" />
+            Synced
+          </Badge>
+        );
+      case 'SYNC_FAILED':
+        return (
+          <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
+            <AlertCircle className="w-3 h-3 mr-1" />
+            Sync Failed
+          </Badge>
+        );
+      default:
+        return (
+          <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200">
+            <Cloud className="w-3 h-3 mr-1" />
+            Not Synced
+          </Badge>
+        );
+    }
+  };
 
   if (campaignLoading) {
     return (
@@ -99,6 +146,62 @@ export default function CampaignDetails() {
               onOpenChange={setIsCreateOpen} 
             />
           </div>
+        </div>
+
+        {/* Meta Sync Card */}
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+                <SiFacebook className="w-5 h-5 text-blue-600" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-slate-900">Meta Ads Sync</h3>
+                <p className="text-sm text-slate-500">
+                  {selectedMetaAccount 
+                    ? `Connected to: ${selectedMetaAccount.adAccountName}` 
+                    : "Select a Meta account to sync this campaign"}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap">
+              {syncStatusBadge()}
+              <Select 
+                value={campaign?.metaAccountId?.toString() || "none"} 
+                onValueChange={handleMetaAccountChange}
+              >
+                <SelectTrigger className="w-[200px]" data-testid="select-meta-account">
+                  <SelectValue placeholder="Select account" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No account</SelectItem>
+                  {metaAccounts?.map((account) => (
+                    <SelectItem key={account.id} value={account.id.toString()}>
+                      {account.adAccountName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                onClick={handleSync}
+                disabled={!campaign?.metaAccountId || syncMutation.isPending}
+                className="bg-blue-600 hover:bg-blue-700"
+                data-testid="button-sync-meta"
+              >
+                {syncMutation.isPending ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                )}
+                Sync to Meta
+              </Button>
+            </div>
+          </div>
+          {!metaAccounts?.length && (
+            <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+              No Meta accounts connected. <Link href="/settings" className="underline font-medium">Connect an account</Link> in Settings first.
+            </div>
+          )}
         </div>
 
         {/* Stats Cards (Mock) */}
