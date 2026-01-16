@@ -570,11 +570,12 @@ export async function registerRoutes(
       if (adSet.targetingGender) {
         targeting.genders = adSet.targetingGender === 'MALE' ? [1] : adSet.targetingGender === 'FEMALE' ? [2] : [1, 2];
       }
-      if (adSet.targetingLocations && adSet.targetingLocations.length > 0) {
-        targeting.geo_locations = {
-          countries: adSet.targetingLocations,
-        };
-      }
+      // Meta API requires at least one location - use ad set locations or default to US
+      targeting.geo_locations = {
+        countries: adSet.targetingLocations && adSet.targetingLocations.length > 0 
+          ? adSet.targetingLocations 
+          : ['US'],
+      };
 
       // Daily budget is already stored in smallest currency unit (cents for USD, paise for INR)
       // Meta API expects budget in the smallest currency unit of the ad account
