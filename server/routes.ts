@@ -713,20 +713,20 @@ Respond with a JSON object containing:
 Respond only with valid JSON, no additional text.`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-5-mini",
+        model: "gpt-4o-mini",
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
-        max_completion_tokens: 1000,
+        max_tokens: 1000,
       });
 
       const content = response.choices[0]?.message?.content;
       if (!content) {
-        return res.status(500).json({ message: "Failed to generate audience" });
+        return res.status(500).json({ message: "No content returned from AI" });
       }
 
       const audienceData = JSON.parse(content);
       res.json(audienceData);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error generating audience:", err);
       if (err instanceof z.ZodError) {
         return res.status(400).json({
@@ -734,7 +734,8 @@ Respond only with valid JSON, no additional text.`;
           field: err.errors[0].path.join("."),
         });
       }
-      res.status(500).json({ message: "Failed to generate audience" });
+      const errorMessage = err?.error?.message || err?.message || "Failed to generate audience";
+      res.status(500).json({ message: errorMessage });
     }
   });
 
@@ -758,29 +759,29 @@ Respond with a JSON object containing:
 Respond only with valid JSON, no additional text.`;
 
       const response = await openai.chat.completions.create({
-        model: "gpt-5-mini",
+        model: "gpt-4o-mini",
         messages: [{ role: "user", content: prompt }],
         response_format: { type: "json_object" },
-        max_completion_tokens: 1000,
+        max_tokens: 1000,
       });
 
       const content = response.choices[0]?.message?.content;
       if (!content) {
-        return res.status(500).json({ message: "Failed to generate ad copy" });
+        return res.status(500).json({ message: "No content returned from AI" });
       }
 
       const adCopyData = JSON.parse(content);
       res.json(adCopyData);
     } catch (err: any) {
-      console.error("Error generating ad copy:", err?.message || err);
-      console.error("Full error:", JSON.stringify(err, null, 2));
+      console.error("Error generating ad copy:", err);
       if (err instanceof z.ZodError) {
         return res.status(400).json({
           message: err.errors[0].message,
           field: err.errors[0].path.join("."),
         });
       }
-      res.status(500).json({ message: err?.message || "Failed to generate ad copy" });
+      const errorMessage = err?.error?.message || err?.message || "Failed to generate ad copy";
+      res.status(500).json({ message: errorMessage });
     }
   });
 
