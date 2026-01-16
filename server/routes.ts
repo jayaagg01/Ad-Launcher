@@ -214,6 +214,13 @@ export async function registerRoutes(
       const userId = req.user.claims.sub;
       const result = await verifyAdSetOwnership(id, userId);
       if (result.error) return res.status(result.status!).json({ message: result.error });
+      
+      // Delete all ads belonging to this ad set first (due to foreign key constraint)
+      const ads = await storage.getAdsByAdSetId(id);
+      for (const ad of ads) {
+        await storage.deleteAd(ad.id);
+      }
+      
       await storage.deleteAdSet(id);
       res.status(204).send();
   });
