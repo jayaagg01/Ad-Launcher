@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertCampaignSchema, insertAdSetSchema, insertAdSchema, campaigns, adSets, ads } from './schema';
+import { insertCampaignSchema, insertAdSetSchema, insertAdSchema, insertMetaAccountSchema, campaigns, adSets, ads, metaAccounts } from './schema';
 
 export * from './schema';
 
@@ -17,6 +17,55 @@ export const errorSchemas = {
 };
 
 export const api = {
+  metaAccounts: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/meta-accounts',
+      responses: {
+        200: z.array(z.custom<typeof metaAccounts.$inferSelect>()),
+      },
+    },
+    get: {
+      method: 'GET' as const,
+      path: '/api/meta-accounts/:id',
+      responses: {
+        200: z.custom<typeof metaAccounts.$inferSelect>(),
+        404: errorSchemas.notFound,
+      },
+    },
+    delete: {
+      method: 'DELETE' as const,
+      path: '/api/meta-accounts/:id',
+      responses: {
+        204: z.void(),
+        404: errorSchemas.notFound,
+      },
+    },
+    availableAccounts: {
+      method: 'GET' as const,
+      path: '/api/meta/available-accounts',
+      responses: {
+        200: z.array(z.object({
+          id: z.string(),
+          name: z.string(),
+          account_id: z.string(),
+          currency: z.string().optional(),
+        })),
+      },
+    },
+    connect: {
+      method: 'POST' as const,
+      path: '/api/meta-accounts/connect',
+      input: z.object({
+        adAccountId: z.string(),
+        adAccountName: z.string(),
+      }),
+      responses: {
+        201: z.custom<typeof metaAccounts.$inferSelect>(),
+        400: errorSchemas.validation,
+      },
+    },
+  },
   campaigns: {
     list: {
       method: 'GET' as const,
@@ -56,6 +105,15 @@ export const api = {
         path: '/api/campaigns/:id',
         responses: {
             204: z.void(),
+            404: errorSchemas.notFound
+        }
+    },
+    sync: {
+        method: 'POST' as const,
+        path: '/api/campaigns/:id/sync',
+        responses: {
+            200: z.custom<typeof campaigns.$inferSelect>(),
+            400: errorSchemas.validation,
             404: errorSchemas.notFound
         }
     }

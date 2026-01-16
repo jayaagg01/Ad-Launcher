@@ -5,6 +5,7 @@ import { api } from "@shared/routes";
 import { z } from "zod";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
+import { MetaApiService, mapObjectiveToMeta, mapStatusToMeta } from "./services/metaApi";
 
 async function seedDatabase(userId: string) {
   const existingCampaigns = await storage.getCampaigns(userId);
@@ -223,6 +224,192 @@ export async function registerRoutes(
       const id = parseInt(req.params.id);
       await storage.deleteAd(id);
       res.status(204).send();
+  });
+
+
+  // === Meta Accounts ===
+  app.get(api.metaAccounts.list.path, isAuthenticated, async (req: any, res) => {
+    const userId = req.user.claims.sub;
+    const accounts = await storage.getMetaAccounts(userId);
+    res.json(accounts);
+  });
+
+  app.get(api.metaAccounts.get.path, isAuthenticated, async (req, res) => {
+    const id = parseInt(req.params.id);
+    const account = await storage.getMetaAccount(id);
+    if (!account) {
+      return res.status(404).json({ message: "Meta account not found" });
+    }
+    res.json(account);
+  });
+
+  app.delete(api.metaAccounts.delete.path, isAuthenticated, async (req, res) => {
+    const id = parseInt(req.params.id);
+    await storage.deleteMetaAccount(id);
+    res.status(204).send();
+  });
+
+  // Meta OAuth callback - exchange code for token and save account
+  app.get('/api/meta/callback', isAuthenticated, async (req: any, res) => {
+    try {
+      const { code } = req.query;
+      if (!code) {
+        return res.status(400).json({ message: "Missing authorization code" });
+      }
+
+      const userId = req.user.claims.sub;
+      const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+      const redirectUri = `${protocol}://${req.hostname}/api/meta/callback`;
+
+      const tokenResult = await MetaApiService.exchangeCodeForToken(code as string, redirectUri);
+      const longLivedToken = await MetaApiService.getLongLivedToken(tokenResult.access_token);
+      const userInfo = await MetaApiService.getUserInfo(longLivedToken.access_token);
+
+      req.session.metaAccessToken = longLivedToken.access_token;
+      req.session.metaUserId = userInfo.id;
+      req.session.metaTokenExpiresAt = longLivedToken.expires_in 
+        ? new Date(Date.now() + longLivedToken.expires_in * 1000) 
+        : null;
+
+      res.redirect('/settings?meta_connected=true');
+    } catch (error: any) {
+      console.error('Meta OAuth callback error:', error);
+      res.redirect('/settings?meta_error=' + encodeURIComponent(error.message || 'Failed to connect'));
+    }
+  });
+
+  // Get Meta login URL
+  app.get('/api/meta/login-url', isAuthenticated, async (req: any, res) => {
+    const appId = process.env.META_APP_ID;
+    if (!appId) {
+      return res.status(400).json({ message: "META_APP_ID not configured" });
+    }
+
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+    const redirectUri = `${protocol}://${req.hostname}/api/meta/callback`;
+    
+    const scopes = [
+      'ads_management',
+      'ads_read',
+      'business_management',
+      'public_profile'
+    ].join(',');
+
+    const url = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scopes}&response_type=code`;
+    
+    res.json({ url });
+  });
+
+  // Get available ad accounts after Meta OAuth
+  app.get(api.metaAccounts.availableAccounts.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const accessToken = req.session.metaAccessToken;
+      if (!accessToken) {
+        return res.status(400).json({ message: "Not connected to Meta. Please connect first." });
+      }
+
+      const accounts = await MetaApiService.getAdAccounts(accessToken);
+      res.json(accounts);
+    } catch (error: any) {
+      console.error('Error fetching ad accounts:', error);
+      res.status(500).json({ message: error.message || 'Failed to fetch ad accounts' });
+    }
+  });
+
+  // Connect a specific ad account
+  app.post(api.metaAccounts.connect.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const { adAccountId, adAccountName } = req.body;
+      const userId = req.user.claims.sub;
+      const accessToken = req.session.metaAccessToken;
+      const metaUserId = req.session.metaUserId;
+      const tokenExpiresAt = req.session.metaTokenExpiresAt;
+
+      if (!accessToken || !metaUserId) {
+        return res.status(400).json({ message: "Not connected to Meta. Please connect first." });
+      }
+
+      const existing = await storage.getMetaAccountByAdAccountId(userId, adAccountId);
+      if (existing) {
+        const updated = await storage.updateMetaAccount(existing.id, {
+          accessToken,
+          tokenExpiresAt,
+          isActive: true,
+        });
+        return res.status(200).json(updated);
+      }
+
+      const account = await storage.createMetaAccount({
+        userId,
+        metaUserId,
+        adAccountId,
+        adAccountName,
+        accessToken,
+        tokenExpiresAt,
+        isActive: true,
+      });
+
+      res.status(201).json(account);
+    } catch (error: any) {
+      console.error('Error connecting ad account:', error);
+      res.status(500).json({ message: error.message || 'Failed to connect ad account' });
+    }
+  });
+
+  // === Campaign Sync ===
+  app.post(api.campaigns.sync.path, isAuthenticated, async (req: any, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const campaign = await storage.getCampaign(id);
+      
+      if (!campaign) {
+        return res.status(404).json({ message: "Campaign not found" });
+      }
+
+      if (!campaign.metaAccountId) {
+        return res.status(400).json({ message: "No Meta account linked to this campaign. Please select a Meta account first." });
+      }
+
+      const metaAccount = await storage.getMetaAccount(campaign.metaAccountId);
+      if (!metaAccount) {
+        return res.status(400).json({ message: "Meta account not found" });
+      }
+
+      const metaApi = new MetaApiService(metaAccount.accessToken, metaAccount.adAccountId);
+
+      if (campaign.metaCampaignId) {
+        await metaApi.updateCampaign(campaign.metaCampaignId, {
+          name: campaign.name,
+          status: mapStatusToMeta(campaign.status),
+        });
+      } else {
+        const result = await metaApi.createCampaign({
+          name: campaign.name,
+          objective: mapObjectiveToMeta(campaign.objective),
+          status: mapStatusToMeta(campaign.status),
+          special_ad_categories: [],
+        });
+        
+        await storage.updateCampaign(id, {
+          metaCampaignId: result.id,
+          syncStatus: 'SYNCED',
+        } as any);
+      }
+
+      const updatedCampaign = await storage.updateCampaign(id, {
+        syncStatus: 'SYNCED',
+      } as any);
+
+      res.json(updatedCampaign);
+    } catch (error: any) {
+      console.error('Error syncing campaign:', error);
+      
+      await storage.updateCampaign(parseInt(req.params.id), {
+        syncStatus: 'SYNC_FAILED',
+      } as any);
+      
+      res.status(400).json({ message: error.message || 'Failed to sync campaign to Meta' });
+    }
   });
 
 

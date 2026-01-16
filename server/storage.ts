@@ -1,14 +1,23 @@
 import { db } from "./db";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { 
-    campaigns, adSets, ads,
+    campaigns, adSets, ads, metaAccounts,
     type Campaign, type InsertCampaign,
     type AdSet, type InsertAdSet,
-    type Ad, type InsertAd
+    type Ad, type InsertAd,
+    type MetaAccount, type InsertMetaAccount
 } from "@shared/schema";
 import { authStorage, type IAuthStorage } from "./replit_integrations/auth/storage";
 
 export interface IStorage extends IAuthStorage {
+    // Meta Accounts
+    getMetaAccounts(userId: string): Promise<MetaAccount[]>;
+    getMetaAccount(id: number): Promise<MetaAccount | undefined>;
+    getMetaAccountByAdAccountId(userId: string, adAccountId: string): Promise<MetaAccount | undefined>;
+    createMetaAccount(account: InsertMetaAccount): Promise<MetaAccount>;
+    updateMetaAccount(id: number, updates: Partial<InsertMetaAccount>): Promise<MetaAccount | undefined>;
+    deleteMetaAccount(id: number): Promise<void>;
+
     // Campaigns
     getCampaigns(userId: string): Promise<Campaign[]>;
     getCampaign(id: number): Promise<Campaign | undefined>;
@@ -35,6 +44,36 @@ export class DatabaseStorage implements IStorage {
     // Auth methods delegation
     getUser = authStorage.getUser.bind(authStorage);
     upsertUser = authStorage.upsertUser.bind(authStorage);
+
+    // Meta Accounts
+    async getMetaAccounts(userId: string): Promise<MetaAccount[]> {
+        return await db.select().from(metaAccounts).where(eq(metaAccounts.userId, userId));
+    }
+
+    async getMetaAccount(id: number): Promise<MetaAccount | undefined> {
+        const [account] = await db.select().from(metaAccounts).where(eq(metaAccounts.id, id));
+        return account;
+    }
+
+    async getMetaAccountByAdAccountId(userId: string, adAccountId: string): Promise<MetaAccount | undefined> {
+        const [account] = await db.select().from(metaAccounts)
+            .where(and(eq(metaAccounts.userId, userId), eq(metaAccounts.adAccountId, adAccountId)));
+        return account;
+    }
+
+    async createMetaAccount(account: InsertMetaAccount): Promise<MetaAccount> {
+        const [newAccount] = await db.insert(metaAccounts).values(account).returning();
+        return newAccount;
+    }
+
+    async updateMetaAccount(id: number, updates: Partial<InsertMetaAccount>): Promise<MetaAccount | undefined> {
+        const [updated] = await db.update(metaAccounts).set(updates).where(eq(metaAccounts.id, id)).returning();
+        return updated;
+    }
+
+    async deleteMetaAccount(id: number): Promise<void> {
+        await db.delete(metaAccounts).where(eq(metaAccounts.id, id));
+    }
 
     // Campaigns
     async getCampaigns(userId: string): Promise<Campaign[]> {
