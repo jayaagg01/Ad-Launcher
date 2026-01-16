@@ -8,6 +8,7 @@ import LandingPage from "@/pages/landing";
 import CampaignsList from "@/pages/campaigns/list";
 import CampaignDetails from "@/pages/campaigns/details";
 import AdSetDetails from "@/pages/ad-sets/details";
+import Settings from "@/pages/settings";
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2 } from "lucide-react";
 
@@ -45,6 +46,9 @@ function Router() {
       </Route>
       <Route path="/ad-sets/:id">
         {() => <ProtectedRoute component={AdSetDetails} />}
+      </Route>
+      <Route path="/settings">
+        {() => <ProtectedRoute component={Settings} />}
       </Route>
 
       <Route component={NotFound} />
