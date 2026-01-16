@@ -39,7 +39,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center">
             <Megaphone className="w-5 h-5 text-white" />
           </div>
-          <span className="font-bold text-xl tracking-tight">AdManager</span>
+          <span className="font-bold text-xl tracking-tight">Adsflow</span>
         </div>
         
         <div className="space-y-1">
@@ -104,7 +104,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center">
             <Megaphone className="w-5 h-5 text-white" />
           </div>
-          <span className="font-bold text-lg">AdManager</span>
+          <span className="font-bold text-lg">Adsflow</span>
         </div>
         <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
           <SheetTrigger asChild>
