@@ -46,17 +46,32 @@ export class MetaApiService {
     this.adAccountId = adAccountId;
   }
 
-  private async fetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  private async fetch<T>(endpoint: string, options: RequestInit = {}, data?: Record<string, any>): Promise<T> {
     const url = new URL(`${META_GRAPH_API_BASE}${endpoint}`);
     url.searchParams.append('access_token', this.accessToken);
 
-    const response = await fetch(url.toString(), {
-      ...options,
-      headers: {
-        'Content-Type': 'application/json',
+    let fetchOptions: RequestInit = { ...options };
+
+    // Meta's Marketing API uses form-urlencoded for POST requests
+    if (data && options.method === 'POST') {
+      const formData = new URLSearchParams();
+      for (const [key, value] of Object.entries(data)) {
+        if (value !== undefined && value !== null) {
+          if (typeof value === 'object') {
+            formData.append(key, JSON.stringify(value));
+          } else {
+            formData.append(key, String(value));
+          }
+        }
+      }
+      fetchOptions.body = formData.toString();
+      fetchOptions.headers = {
+        'Content-Type': 'application/x-www-form-urlencoded',
         ...options.headers,
-      },
-    });
+      };
+    }
+
+    const response = await fetch(url.toString(), fetchOptions);
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
@@ -158,15 +173,13 @@ export class MetaApiService {
   async createCampaign(data: MetaCampaignData): Promise<{ id: string }> {
     return this.fetch(`/${this.adAccountId}/campaigns`, {
       method: 'POST',
-      body: JSON.stringify(data),
-    });
+    }, data);
   }
 
   async updateCampaign(campaignId: string, data: Partial<MetaCampaignData>): Promise<{ success: boolean }> {
     return this.fetch(`/${campaignId}`, {
       method: 'POST',
-      body: JSON.stringify(data),
-    });
+    }, data);
   }
 
   async deleteCampaign(campaignId: string): Promise<{ success: boolean }> {
@@ -178,15 +191,13 @@ export class MetaApiService {
   async createAdSet(data: MetaAdSetData): Promise<{ id: string }> {
     return this.fetch(`/${this.adAccountId}/adsets`, {
       method: 'POST',
-      body: JSON.stringify(data),
-    });
+    }, data);
   }
 
   async updateAdSet(adSetId: string, data: Partial<MetaAdSetData>): Promise<{ success: boolean }> {
     return this.fetch(`/${adSetId}`, {
       method: 'POST',
-      body: JSON.stringify(data),
-    });
+    }, data);
   }
 
   async deleteAdSet(adSetId: string): Promise<{ success: boolean }> {
@@ -198,15 +209,13 @@ export class MetaApiService {
   async createAd(data: MetaAdData): Promise<{ id: string }> {
     return this.fetch(`/${this.adAccountId}/ads`, {
       method: 'POST',
-      body: JSON.stringify(data),
-    });
+    }, data);
   }
 
   async updateAd(adId: string, data: Partial<MetaAdData>): Promise<{ success: boolean }> {
     return this.fetch(`/${adId}`, {
       method: 'POST',
-      body: JSON.stringify(data),
-    });
+    }, data);
   }
 
   async deleteAd(adId: string): Promise<{ success: boolean }> {
