@@ -71,10 +71,12 @@ export class MetaApiService {
       };
     }
 
+    console.log('Meta API Request:', url.pathname, fetchOptions.method, data);
     const response = await fetch(url.toString(), fetchOptions);
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
+      console.error('Meta API Error Response:', JSON.stringify(errorData, null, 2));
       throw new Error(
         `Meta API Error: ${response.status} - ${errorData?.error?.message || response.statusText}`
       );
