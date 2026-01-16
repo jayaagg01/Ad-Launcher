@@ -4,12 +4,13 @@ import { useAdSets, useCreateAdSet, useUpdateAdSet, useDeleteAdSet } from "@/hoo
 import { useMetaAccounts } from "@/hooks/use-meta-accounts";
 import { useSyncCampaign, useSyncAdSet } from "@/hooks/use-sync";
 import { useGenerateAudience } from "@/hooks/use-ai";
+import { useLeadsByCampaign, useCreateLead, useDeleteLead } from "@/hooks/use-leads";
 import DashboardLayout from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, ArrowLeft, Plus, MoreHorizontal, Edit2, Trash2, Play, Pause, RefreshCw, CheckCircle2, AlertCircle, Cloud, Sparkles, Users, MapPin, Target } from "lucide-react";
+import { Loader2, ArrowLeft, Plus, MoreHorizontal, Edit2, Trash2, Play, Pause, RefreshCw, CheckCircle2, AlertCircle, Cloud, Sparkles, Users, MapPin, Target, DollarSign, Phone, Mail, User } from "lucide-react";
 import { SiFacebook } from "react-icons/si";
 import { formatCurrency, getCurrencyLabel, getCurrencySymbol } from "@/lib/currency";
 import {
@@ -52,10 +53,12 @@ export default function CampaignDetails() {
   
   const { data: campaign, isLoading: campaignLoading } = useCampaign(campaignId);
   const { data: adSets, isLoading: adSetsLoading } = useAdSets(campaignId);
+  const { data: leads, isLoading: leadsLoading } = useLeadsByCampaign(campaignId);
   const { data: metaAccounts } = useMetaAccounts();
   const updateCampaignMutation = useUpdateCampaign();
   const syncMutation = useSyncCampaign();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isLeadDialogOpen, setIsLeadDialogOpen] = useState(false);
 
   const handleMetaAccountChange = (accountId: string) => {
     updateCampaignMutation.mutate({ 
@@ -189,7 +192,7 @@ export default function CampaignDetails() {
               <Button
                 onClick={handleSync}
                 disabled={!campaign?.metaAccountId || syncMutation.isPending}
-                className="bg-blue-600 hover:bg-blue-700"
+                className="bg-blue-600"
                 data-testid="button-sync-meta"
               >
                 {syncMutation.isPending ? (
@@ -260,6 +263,52 @@ export default function CampaignDetails() {
                 ) : (
                   adSets?.map((adSet) => (
                     <AdSetRow key={adSet.id} adSet={adSet} campaignId={campaign.id} currency={campaign.currency} />
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+
+        {/* Leads & Conversions Section */}
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-semibold text-slate-900">Leads & Conversions</h2>
+            <CreateLeadDialog 
+              campaignId={campaign.id}
+              currency={campaign.currency}
+              open={isLeadDialogOpen}
+              onOpenChange={setIsLeadDialogOpen}
+            />
+          </div>
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <Table>
+              <TableHeader className="bg-slate-50">
+                <TableRow>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Contact</TableHead>
+                  <TableHead>Value</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {leadsLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="h-32 text-center">
+                      <Loader2 className="w-6 h-6 animate-spin mx-auto text-blue-500" />
+                    </TableCell>
+                  </TableRow>
+                ) : leads?.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="h-32 text-center text-slate-500">
+                      No leads or conversions tracked yet. Add one to start tracking results.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  leads?.map((lead) => (
+                    <LeadRow key={lead.id} lead={lead} />
                   ))
                 )}
               </TableBody>
@@ -604,6 +653,273 @@ function CreateAdSetDialog({ campaignId, currency, open, onOpenChange }: { campa
               <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600" data-testid="button-submit-adset">
                 {createMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 Create Ad Set
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LeadRow({ lead }: { lead: any }) {
+  const deleteMutation = useDeleteLead();
+
+  const getTypeBadge = () => {
+    switch (lead.type) {
+      case 'CONVERSION':
+        return <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">Conversion</Badge>;
+      case 'PURCHASE':
+        return <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200">Purchase</Badge>;
+      default:
+        return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">Lead</Badge>;
+    }
+  };
+
+  const formatDate = (date: Date | string | null) => {
+    if (!date) return "—";
+    return new Date(date).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  };
+
+  return (
+    <TableRow className="group hover:bg-slate-50 transition-colors">
+      <TableCell>{getTypeBadge()}</TableCell>
+      <TableCell>
+        <div className="flex flex-col gap-1">
+          {lead.name && (
+            <span className="flex items-center gap-1 text-sm text-slate-900">
+              <User className="w-3 h-3 text-slate-400" /> {lead.name}
+            </span>
+          )}
+          {lead.email && (
+            <span className="flex items-center gap-1 text-xs text-slate-500">
+              <Mail className="w-3 h-3" /> {lead.email}
+            </span>
+          )}
+          {lead.phone && (
+            <span className="flex items-center gap-1 text-xs text-slate-500">
+              <Phone className="w-3 h-3" /> {lead.phone}
+            </span>
+          )}
+          {!lead.name && !lead.email && !lead.phone && (
+            <span className="text-slate-400">—</span>
+          )}
+        </div>
+      </TableCell>
+      <TableCell>
+        {lead.value ? (
+          <span className="flex items-center gap-1 text-green-600 font-medium">
+            <DollarSign className="w-3 h-3" />
+            {formatCurrency(lead.value, lead.currency || "USD")}
+          </span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        )}
+      </TableCell>
+      <TableCell>
+        <Badge variant="secondary" className="text-xs">
+          {lead.source || "Manual"}
+        </Badge>
+      </TableCell>
+      <TableCell className="text-sm text-slate-500">
+        {formatDate(lead.createdAt)}
+      </TableCell>
+      <TableCell className="text-right">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-slate-400"
+          onClick={() => {
+            if (confirm("Are you sure you want to delete this lead?")) {
+              deleteMutation.mutate(lead.id);
+            }
+          }}
+          data-testid={`button-delete-lead-${lead.id}`}
+        >
+          <Trash2 className="w-4 h-4" />
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function CreateLeadDialog({ 
+  campaignId, 
+  currency, 
+  open, 
+  onOpenChange 
+}: { 
+  campaignId: number; 
+  currency: string; 
+  open: boolean; 
+  onOpenChange: (open: boolean) => void;
+}) {
+  const createMutation = useCreateLead();
+  
+  const form = useForm({
+    defaultValues: {
+      type: "LEAD",
+      name: "",
+      email: "",
+      phone: "",
+      value: 0,
+      source: "MANUAL",
+    }
+  });
+
+  const onSubmit = (data: any) => {
+    createMutation.mutate({
+      campaignId,
+      type: data.type,
+      name: data.name || undefined,
+      email: data.email || undefined,
+      phone: data.phone || undefined,
+      value: data.value ? Number(data.value) : undefined,
+      currency: currency,
+      source: data.source,
+    }, {
+      onSuccess: () => {
+        onOpenChange(false);
+        form.reset();
+      }
+    });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>
+        <Button className="bg-blue-600 shadow-lg shadow-blue-600/20" data-testid="button-add-lead">
+          <Plus className="w-4 h-4 mr-2" /> Add Lead
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-[500px]">
+        <DialogHeader>
+          <DialogTitle>Add Lead or Conversion</DialogTitle>
+          <DialogDescription>Track a new lead, conversion, or purchase for this campaign.</DialogDescription>
+        </DialogHeader>
+        
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 py-4">
+            <FormField
+              control={form.control}
+              name="type"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Type</FormLabel>
+                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <FormControl>
+                      <SelectTrigger data-testid="select-lead-type">
+                        <SelectValue placeholder="Select type" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="LEAD">Lead</SelectItem>
+                      <SelectItem value="CONVERSION">Conversion</SelectItem>
+                      <SelectItem value="PURCHASE">Purchase</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Name (optional)</FormLabel>
+                  <FormControl>
+                    <Input placeholder="John Doe" {...field} data-testid="input-lead-name" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <div className="grid grid-cols-2 gap-4">
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Email (optional)</FormLabel>
+                    <FormControl>
+                      <Input type="email" placeholder="john@example.com" {...field} data-testid="input-lead-email" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Phone (optional)</FormLabel>
+                    <FormControl>
+                      <Input placeholder="+1 555-0123" {...field} data-testid="input-lead-phone" />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            <FormField
+              control={form.control}
+              name="value"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Value ({getCurrencyLabel(currency)})</FormLabel>
+                  <FormControl>
+                    <Input 
+                      type="number" 
+                      placeholder="5000" 
+                      {...field} 
+                      onChange={e => field.onChange(parseInt(e.target.value) || 0)} 
+                      data-testid="input-lead-value" 
+                    />
+                  </FormControl>
+                  <p className="text-xs text-slate-500">Enter in {getCurrencyLabel(currency)} (e.g., 5000 = {getCurrencySymbol(currency)}50.00)</p>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="source"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Source</FormLabel>
+                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <FormControl>
+                      <SelectTrigger data-testid="select-lead-source">
+                        <SelectValue placeholder="Select source" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="MANUAL">Manual</SelectItem>
+                      <SelectItem value="META">Meta Ads</SelectItem>
+                      <SelectItem value="WEBHOOK">Webhook</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+              <Button type="submit" disabled={createMutation.isPending} className="bg-blue-600" data-testid="button-submit-lead">
+                {createMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                Add Lead
               </Button>
             </DialogFooter>
           </form>
