@@ -583,6 +583,10 @@ export async function registerRoutes(
           ? adSet.targetingLocations 
           : ['US'],
       };
+      // Meta requires targeting_automation with advantage_audience flag
+      targeting.targeting_automation = {
+        advantage_audience: 0, // 0 = disabled, 1 = enabled
+      };
 
       // Daily budget is already stored in smallest currency unit (cents for USD, paise for INR)
       // Meta API expects budget in the smallest currency unit of the ad account
