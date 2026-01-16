@@ -771,15 +771,16 @@ Respond only with valid JSON, no additional text.`;
 
       const adCopyData = JSON.parse(content);
       res.json(adCopyData);
-    } catch (err) {
-      console.error("Error generating ad copy:", err);
+    } catch (err: any) {
+      console.error("Error generating ad copy:", err?.message || err);
+      console.error("Full error:", JSON.stringify(err, null, 2));
       if (err instanceof z.ZodError) {
         return res.status(400).json({
           message: err.errors[0].message,
           field: err.errors[0].path.join("."),
         });
       }
-      res.status(500).json({ message: "Failed to generate ad copy" });
+      res.status(500).json({ message: err?.message || "Failed to generate ad copy" });
     }
   });
 
