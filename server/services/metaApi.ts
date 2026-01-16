@@ -13,6 +13,7 @@ export interface MetaCampaignData {
   objective: string;
   status: string;
   special_ad_categories: string[];
+  is_adset_budget_sharing_enabled?: boolean;
 }
 
 export interface MetaAdSetData {

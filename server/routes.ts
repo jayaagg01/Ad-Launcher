@@ -492,6 +492,7 @@ export async function registerRoutes(
           objective: mapObjectiveToMeta(campaign.objective),
           status: mapStatusToMeta(campaign.status),
           special_ad_categories: [],
+          is_adset_budget_sharing_enabled: false,
         });
         
         await storage.updateCampaign(id, {
